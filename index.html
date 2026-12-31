@@ -278,7 +278,7 @@ const BUILTIN=[
  {k:"mlt",em:"🫵",nm:"Most Likely To",rules:"Vote for who fits best. The person picked gets the point, then flips a coin: GIVE it or TAKE it. Tied? You all win and share one flip. If everyone is tied, nobody drinks."},
  {k:"book",em:"🔤",nm:"Bookends",rules:"You get the first and last letter. Everyone who types a real word that fits gets a point."},
  {k:"who",em:"🕵️",nm:"Who Is It?",rules:"Every question has a real answer, like most unread messages. Everyone checks and shows, then the host taps who it is. That person gets the point."},
- {k:"mind",em:"🔮",nm:"Mind Reader",rules:"Everyone sees a number except the guesser, who asks questions out loud, then types a guess. Exact or within 10% gets a point. You guess one at a time, in order. Once everyone has had a turn, the first to reach the target wins."},
+ {k:"mind",em:"🔮",nm:"Mind Reader",rules:"Everyone sees a number except the guesser, who asks questions out loud, then types a guess. Only the exact number gets a point. You guess one at a time, in order. Once everyone has had a turn, the first to reach the target wins."},
  {k:"cat",em:"⚡",nm:"Categories",rules:"Name something that fits, like a country with 5 letters. The first person to enter a valid answer gets the point."},
  {k:"sense",em:"🏁",nm:"First to Finish",rules:"Four choices, one is right. You get one tap, and the first person to pick the right one gets the point."},
  {k:"pair",em:"👯",nm:"Two of a Kind",rules:"You get a random partner. One of you answers honestly, the other guesses what they said. Match and you both get a point. Then you swap, then new partners. Odd number? One group has three."},
@@ -1091,7 +1091,7 @@ function roundPoints(){
   if(k==="book") ok.forEach(([id])=>pts[id]=1);
   if(k==="cat"&&ok[0]) pts[ok[0][0]]=1; /* a race: the fastest valid answer. Reject it and the next one gets the point. */
   if(k==="sense"){ const first=ok.find(([id,a])=>a.v===r.a); if(first) pts[first[0]]=1; } /* only the fastest right tap scores */
-  if(k==="mind"){ const a=r.ans[r.guesser]; if(a&&Math.abs(Number(a.v)-r.num)<=Math.max(1,S.cfg.range*.1)) pts[r.guesser]=1; }
+  if(k==="mind"){ const a=r.ans[r.guesser]; if(a&&Number(a.v)===r.num) pts[r.guesser]=1; }
   if(k==="pair") r.pairs.forEach(g=>{ const p=pickerOf(g), a=r.ans[p]; if(a) g.forEach(id=>{ if(id!==p&&r.ans[id]&&r.ans[id].v===a.v) pts[id]=pts[p]=1; }); });
   return pts;
 }
@@ -1330,7 +1330,7 @@ function board(){
         :`<div class="row">${win.map(p=>av(p,win.length>4?"md":"lg")).join("")}</div><h2>${win.map(p=>esc(p.name)).join(" + ")}</h2><div class="plus">+1 ${TANG} each</div>`;
       const list=(S.game==="mind"?[r.guesser]:r.in).filter(P), race=["book","cat","sense"].includes(S.game), right=race?rightOnes():[];
       const eg=S.game==="book"?`<div class="card eg">💡 A word that works: <b>${esc(r.example.toUpperCase())}</b></div>`:"";
-      return `<p class="mut">${head}${r.a?" · "+esc(r.a):""}</p>${hero}${eg}<div class="card">${S.game==="pair"?r.pairs.map(g=>{const p=pickerOf(g),say=id=>r.ans[id]?esc(r.ans[id].v):"nothing";return g.filter(x=>x!==p).map(x=>`<div class="mut">${pts[x]?"✅":"❌"} ${esc(P(p).name)} said ${say(p)}, ${esc(P(x).name)} guessed ${say(x)}</div>`).join("")}).join(""):list.map(id=>{const a=r.ans[id];return `<div class="mut">${esc(P(id).name)}: ${a?(a.idk?"I don't know":esc(a.v)):"no answer"}${race?(right.includes(id)?(pts[id]?` ${S.game==="book"?"✅":"🏆"} ${a.t.toFixed(1)}s`:` ✅ ${a.t.toFixed(1)}s, right but slower`):" ❌"):r.vetoed[id]?" ❌":""}</div>`}).join("")}</div>`;
+      return `<p class="mut">${head}${r.a?" · "+esc(r.a):""}</p>${hero}${eg}<div class="card">${S.game==="pair"?r.pairs.map(g=>{const p=pickerOf(g),say=id=>r.ans[id]?esc(r.ans[id].v):"nothing";return g.filter(x=>x!==p).map(x=>`<div class="mut">${pts[x]?"✅":"❌"} ${esc(P(p).name)} said ${say(p)}, ${esc(P(x).name)} guessed ${say(x)}</div>`).join("")}).join(""):list.map(id=>{const a=r.ans[id];if(S.game==="mind") return `<div class="mut">${esc(P(id).name)} ${a?`guessed ${esc(a.v)} ${pts[id]?"✅ Exactly right":`❌ Off by ${Math.abs(Number(a.v)-r.num)}`}`:"ran out of time ❌"}</div>`; return `<div class="mut">${esc(P(id).name)}: ${a?(a.idk?"I don't know":esc(a.v)):"no answer"}${race?(right.includes(id)?(pts[id]?` ${S.game==="book"?"✅":"🏆"} ${a.t.toFixed(1)}s`:` ✅ ${a.t.toFixed(1)}s, right but slower`):" ❌"):r.vetoed[id]?" ❌":""}</div>`}).join("")}</div>`;
     }
     case "standings": {
       const note=S.game==="mlt"&&(r.targets||[]).length?[...new Set(r.targets)].filter(P).map(id=>{ const n=r.targets.filter(x=>x===id).length; return `<p>${esc(P(id).name)} gets ${esc(stake())}${n>1?" ×"+n:""}</p>`; }).join(""):"";
