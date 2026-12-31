@@ -922,7 +922,7 @@ function afterIntro(){
   const g=G(),k=g.k;
   if(g.irl||g.custom){ S.cfg={target:3}; S.phase="config"; return; }
   const c={target:3,stake:"Sip",other:"",range:100,min:3,max:4,mine:[]};
-  if(k==="mind") c.target=ids().length>4?1:2; /* turns are a minute each, so keep it short */
+  if(k==="mind") c.target=ids().length>4?1:2; /* turns are two minutes each, so keep it short */
   if(POOL[k]) c.deck=freshDeck(k);
   if(c.deck&&!S.hostPlays&&k!=="mlt") S.peeked=true; /* saw the list: no switching back to playing */
   S.cfg=c; S.phase="config";
@@ -960,7 +960,7 @@ function nextRound(){
   if(k==="sense"){ const x=nextQuestion().split("|"); r.q=x[0]; r.a=x[1]; r.o=shuffle(x.slice(1)); }
   if(k==="mind"){
     if(!S.order.length) S.order=shuffle((S.tie||ids()).filter(P));
-    r.guesser=S.order.shift(); r.num=rnd(c.range)+1; r.q=P(r.guesser).name+" is guessing"; secs=60;
+    r.guesser=S.order.shift(); r.num=rnd(c.range)+1; r.q=P(r.guesser).name+" is guessing"; secs=120;
   }
   if(k==="pair"){
     /* partners stay together until each of them has been the picker, then reshuffle */
@@ -1379,7 +1379,7 @@ function phone(pid){
         break; }
       const c=S.cfg,k=S.game, show=q=>{const x=q.split("|");return esc(k==="sense"?`${x[0]} (${x[1]})`:k==="mlt"?"Most likely to "+q:q);};
       body=`<h2>${esc(G().nm)} setup</h2>${G().custom?`<p class="mut">Game name</p><input data-k="gname" maxlength="24" placeholder="Game name" value="${esc(G().nm)}">`:""}${stepper("First to (points)","target",c.target)}`;
-      if(k==="mind") body+=`<p class="mut">Everyone gets the same number of turns, so one lap is up to ${ids().length} minutes.</p>`;
+      if(k==="mind") body+=`<p class="mut">Everyone gets the same number of turns, so one lap is up to ${ids().length*2} minutes.</p>`;
       if(k==="book") body+=stepper("Fewest blanks","min",c.min)+stepper("Most blanks","max",c.max);
       if(k==="mind") body+=`<p class="mut">Number range: 1 to</p><div class="row">${[10,100,1000].map(n=>btn("cfg",n,c.range===n&&!u.range?"on":"","range:"+n)).join("")}</div>${input("range","Or type your own max","number")}`;
       if(k==="mlt") body+=`<p class="mut">What's at stake each question</p><div class="row">${["Sip","Shot","Dare","Other"].map(s=>btn("cfg",s,c.stake===s?"on":"","stake:"+s)).join("")}</div>${c.stake==="Other"?input("other","Type the stakes"):""}`;
