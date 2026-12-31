@@ -264,7 +264,7 @@ const BUILTIN=[
  {k:"mlt",em:"🫵",nm:"Most Likely To",rules:"Vote for who fits best. The person picked gets the point, then flips a coin: GIVE it or TAKE it."},
  {k:"book",em:"🔤",nm:"Bookends",rules:"You get the first and last letter. Everyone who types a real word that fits gets a point."},
  {k:"who",em:"🕵️",nm:"Who Is It?",rules:"Every question has a real answer, like most unread messages. Everyone checks and shows, then the host taps who it is. That person gets the point."},
- {k:"mind",em:"🔮",nm:"Mind Reader",rules:"Everyone sees a number except the guesser, who asks questions out loud, then types a guess. Exact or within 10% gets a point. Everyone gets the same number of turns."},
+ {k:"mind",em:"🔮",nm:"Mind Reader",rules:"Everyone sees a number except the guesser, who asks questions out loud, then types a guess. Exact or within 10% gets a point. You guess one at a time, in order. Once everyone has had a turn, the first to reach the target wins."},
  {k:"cat",em:"⚡",nm:"Categories",rules:"Name something that fits, like a country with 5 letters. Everyone with a right answer gets a point."},
  {k:"sense",em:"🏁",nm:"First to Finish",rules:"Four choices, one is right. You get one tap, and the first person to pick the right one gets the point."},
  {k:"pair",em:"👯",nm:"Two of a Kind",rules:"You get a random partner. One of you answers honestly, the other guesses what they said. Match and you both get a point. Then you swap, then new partners. Odd number? One group has three."},
@@ -904,6 +904,7 @@ function addPlayer(id,name,em){
   const taken=e=>S.players.some(p=>p.em===e); if(taken(em)) em=EMOJI.find(e=>!taken(e))||em; /* no twins */
   const c=COLORS.find(c=>!S.players.some(p=>p.c===c))||COLORS[S.players.length%8];
   S.players.push({id,name:name.slice(0,14),em,c,ready:false,host:id===S.hostId});
+  if(S.gs&&S.game==="mind"&&S.order&&inGame()) S.order.push(id); /* goes last in this lap */
   if(S.gs) S.gs[id]=0; /* late joiner starts at zero and gets dealt in next round */
 }
 function toWheel(){ S.phase="wheel"; S.round=null; S.game=null; S.landed=null; S.gs=null; S.tie=null; }
@@ -941,7 +942,7 @@ function afterIntro(){
 }
 function startGame(){
   S.n=0; S.gs={}; S.drank={}; S.players.forEach(p=>S.gs[p.id]=0);
-  S.tie=null; S.tieTries=0; S.over=false; S.order=[]; S.set=null;
+  S.tie=null; S.tieTries=0; S.over=false; S.order=[]; S.turns={}; S.nextUp=null; S.set=null;
   S.queue=S.cfg.deck?mixQueue(S.cfg):[];
   nextRound();
 }
@@ -970,8 +971,8 @@ function nextRound(){
   if(k==="cat"){ r.q=nextQuestion(); secs=15; }
   if(k==="sense"){ const x=nextQuestion().split("|"); r.q=x[0]; r.a=x[1]; r.o=shuffle(x.slice(1)); }
   if(k==="mind"){
-    if(!S.order.length) S.order=shuffle((S.tie||ids()).filter(P));
-    r.guesser=S.order.shift(); r.num=rnd(c.range)+1; r.q=P(r.guesser).name+" is guessing"; secs=120;
+    if(!S.order.length) S.order=ids(); /* same order every lap */
+    r.guesser=S.order.shift(); (S.turns=S.turns||{})[r.guesser]=1; r.num=rnd(c.range)+1; r.q=P(r.guesser).name+" is guessing"; secs=120;
   }
   if(k==="pair"){
     /* partners stay together until each of them has been the picker, then reshuffle */
@@ -1035,11 +1036,11 @@ const mineLeft=()=>S.ml!==undefined?S.ml:S.cfg&&S.cfg.mine&&S.queue?S.queue.filt
 function isOver(){
   const k=S.game, live=ids(), top=Math.max(0,...live.map(id=>S.gs[id]||0));
   if(live.length<2) return true;
+  if(k==="mind"){ if(top>=S.cfg.target&&live.every(id=>S.turns[id])) return true; S.nextUp=S.order[0]||live[0]; return false; }
   if(top<S.cfg.target||mineLeft()) return false;
-  if(k==="mind"&&S.order.length) return false;          /* finish the lap so turns are equal */
   const lead=live.filter(id=>S.gs[id]===top);
   if(lead.length===1||k==="pair") return true;           /* partners share a win */
-  if(S.tieTries>=(k==="mind"?1:3)) return true;          /* still tied: share it */
+  if(S.tieTries>=3) return true;          /* still tied: share it */
   S.tie=lead; S.tieTries++; return false;
 }
 /* AI judge. The host can always overrule it. */
@@ -1306,7 +1307,7 @@ function board(){
     }
     case "standings": {
       const note=S.game==="mlt"&&r.target&&P(r.target)?`<p>${esc(P(r.target).name)} gets ${esc(stake())}</p>`:"";
-      return `<h2>Standings</h2><p class="mut">${S.tie?"⚔️ Tiebreaker next: "+names(S.tie):"First to "+S.cfg.target+" wins"}</p>${mineLeft()?`<p class="mut">${mineLeft()} added ${mineLeft()===1?"question":"questions"} still to go</p>`:""}${note}<div class="card">${bars(S.gs,S.cfg.target)}</div>`;
+      return `<h2>Standings</h2><p class="mut">${S.tie?"⚔️ Tiebreaker next: "+names(S.tie):"First to "+S.cfg.target+" wins"}</p>${mineLeft()?`<p class="mut">${mineLeft()} added ${mineLeft()===1?"question":"questions"} still to go</p>`:""}${note}${S.game==="mind"&&P(S.nextUp)?`<p>🔮 Next to guess: <b>${esc(P(S.nextUp).name)}</b></p>`:""}<div class="card">${bars(S.gs,S.cfg.target)}</div>`;
     }
     case "gameover": {
       const w=S.winners.map(P);
@@ -1390,7 +1391,7 @@ function phone(pid){
         break; }
       const c=S.cfg,k=S.game, show=q=>{const x=q.split("|");return esc(k==="sense"?`${x[0]} (${x[1]})`:k==="mlt"?"Most likely to "+q:q);};
       body=`<h2>${esc(G().nm)} setup</h2>${G().custom?`<p class="mut">Game name</p><input data-k="gname" maxlength="24" placeholder="Game name" value="${esc(G().nm)}">`:""}${stepper("First to (points)","target",c.target)}`;
-      if(k==="mind") body+=`<p class="mut">Everyone gets the same number of turns, so one lap is up to ${ids().length*2} minutes.</p>`;
+      if(k==="mind") body+=`<p class="mut">You go in order and everyone gets at least one turn. One lap is up to ${ids().length*2} minutes.</p>`;
       if(k==="book") body+=stepper("Fewest blanks","min",c.min)+stepper("Most blanks","max",c.max);
       if(k==="mind") body+=`<p class="mut">Number range: 1 to</p><div class="row">${[10,100,1000].map(n=>btn("cfg",n,c.range===n&&!u.range?"on":"","range:"+n)).join("")}</div>${input("range","Or type your own max","number")}`;
       if(k==="mlt") body+=`<p class="mut">What's at stake each question</p><div class="row">${["Sip","Shot","Dare","Other"].map(s=>btn("cfg",s,c.stake===s?"on":"","stake:"+s)).join("")}</div>${c.stake==="Other"?input("other","Type the stakes"):""}`;
