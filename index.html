@@ -255,7 +255,7 @@ const BUILTIN=[
  {k:"who",em:"🕵️",nm:"Who Is It?",rules:"Every question has a real answer, like most unread messages. Everyone checks and shows, then the host taps who it is. That person gets the point."},
  {k:"mind",em:"🔮",nm:"Mind Reader",rules:"Everyone sees a number except the guesser, who asks questions out loud, then types a guess. Exact or within 10% gets a point. Everyone gets the same number of turns."},
  {k:"cat",em:"⚡",nm:"Categories",rules:"Name something that fits, like a country with 5 letters. Everyone with a right answer gets a point."},
- {k:"sense",em:"🏁",nm:"First to Finish",rules:"Four choices, one is right. You get one tap, and everyone who picks the right one gets a point."},
+ {k:"sense",em:"🏁",nm:"First to Finish",rules:"Four choices, one is right. You get one tap, and the first person to pick the right one gets the point."},
  {k:"pair",em:"👯",nm:"Two of a Kind",rules:"You get a random partner. One of you answers honestly, the other guesses what they said. Match and you both get a point. Then you swap, then new partners. Odd number? One group has three."},
  {k:"poker",em:"🃏",nm:"Poker",irl:1,rules:"Play it for real. The host taps who won each round, and the first to the points target wins."},
  {k:"bus",em:"🚌",nm:"Ride the Bus",irl:1,rules:"Play it for real. The host taps who won each round, and the first to the points target wins."}];
@@ -376,6 +376,7 @@ Who has the most unread emails?
 Who had the highest screen time yesterday?
 Who has been to the most US states?
 Who has been to the most countries?
+Who had the highest SAT score?
 Who has the lowest phone battery right now?
 Who has the most photos on their phone?
 Who has the most apps on their phone?
@@ -952,10 +953,10 @@ function nextRound(){
   if(k==="book"){
     const used=S.used.book=S.used.book||[]; let pool=WORDS.filter(w=>w.length-2>=c.min&&w.length-2<=c.max);
     const unseen=pool.filter(w=>!used.includes(w)); if(unseen.length) pool=unseen; else S.used.book=[];
-    const w=pick(pool); S.used.book.push(w); r.first=w[0]; r.last=w[w.length-1]; r.len=w.length; r.example=w; secs=45;
+    const w=pick(pool); S.used.book.push(w); r.first=w[0]; r.last=w[w.length-1]; r.len=w.length; r.example=w; secs=25;
     r.q=`${r.len} letters, starts with ${r.first.toUpperCase()}, ends with ${r.last.toUpperCase()}`;
   }
-  if(k==="cat") r.q=nextQuestion();
+  if(k==="cat"){ r.q=nextQuestion(); secs=15; }
   if(k==="sense"){ const x=nextQuestion().split("|"); r.q=x[0]; r.a=x[1]; r.o=shuffle(x.slice(1)); }
   if(k==="mind"){
     if(!S.order.length) S.order=shuffle((S.tie||ids()).filter(P));
@@ -1046,6 +1047,8 @@ async function judge(r,only){
   r.judging=false; commit();
 }
 const pickerOf=g=>g.find(id=>S.round.pickers.includes(id));
+/* typed answers the host can reject or allow */
+const typed=()=>Object.entries(S.round.ans).filter(([id,a])=>P(id)&&!a.idk);
 /* everyone who was right, fastest first, even if someone beat them to it */
 const rightOnes=()=>Object.entries(S.round.ans).filter(([id,a])=>P(id)&&!a.idk&&a.v!==""&&!S.round.vetoed[id]&&(!S.round.won||S.round.checked[id])&&(S.game!=="sense"||a.v===S.round.a)).sort((a,b)=>a[1].t-b[1].t).map(x=>x[0]);
 /* Who scores this round. Worked out live so the host's overrides count. Always 1 point. */
@@ -1053,7 +1056,7 @@ function roundPoints(){
   const r=S.round,k=S.game,pts={};
   const ok=Object.entries(r.ans).filter(([id,a])=>P(id)&&!a.idk&&a.v!==""&&!r.vetoed[id]).sort((a,b)=>a[1].t-b[1].t);
   if(k==="book"||k==="cat") ok.forEach(([id])=>pts[id]=1);
-  if(k==="sense") ok.forEach(([id,a])=>{ if(a.v===r.a) pts[id]=1; });
+  if(k==="sense"){ const first=ok.find(([id,a])=>a.v===r.a); if(first) pts[first[0]]=1; } /* only the fastest right tap scores */
   if(k==="mind"){ const a=r.ans[r.guesser]; if(a&&Math.abs(Number(a.v)-r.num)<=Math.max(1,S.cfg.range*.1)) pts[r.guesser]=1; }
   if(k==="pair") r.pairs.forEach(g=>{ const p=pickerOf(g), a=r.ans[p]; if(a) g.forEach(id=>{ if(id!==p&&r.ans[id]&&r.ans[id].v===a.v) pts[id]=pts[p]=1; }); });
   return pts;
@@ -1150,9 +1153,10 @@ function act(pid,a,v,extra){
       break; }
     /* friends may each add one Most Likely To question during setup. It's optional, and it gets asked. */
     case "suggest": {
-      if(S.phase!=="config"||S.game!=="mlt"||!me||me.host) return;
-      const c=S.cfg, q=String(v||"").trim().replace(/\|/g,"/").replace(/^most likely to\s+/i,"").slice(0,90);
+      if(S.phase!=="config"||!["mlt","who"].includes(S.game)||!me||me.host) return;
+      const c=S.cfg; let q=String(v||"").trim().replace(/\|/g,"/").replace(/^most likely to\s+/i,"").slice(0,90);
       if(!q) return "Type a question first";
+      if(S.game==="who"){ q=/^who\b/i.test(q)?q.replace(/^who\b/i,"Who"):"Who "+q; if(!/\?$/.test(q)) q+="?"; }
       c.by=c.by||{};
       if(c.mine.some(x=>c.by[x]===pid)) return "You already added one";
       if(c.mine.concat(c.deck).some(x=>x.toLowerCase()===q.toLowerCase())) return "That one's already in";
@@ -1371,7 +1375,7 @@ function phone(pid){
     case "config": {
       if(!isHost){
         body=board();
-        if(S.game==="mlt") body+=S.cfg.mine.some(q=>(S.cfg.by||{})[q]===pid)?`<div class="card">Your question is in 🔒</div>`:`<div class="card"><p class="mut">Add your own question (optional)</p>${input("s","Most likely to…")}${btn("suggest","➕ Add","alt")}${err}</div>`;
+        if(S.game==="mlt"||S.game==="who") body+=S.cfg.mine.some(q=>(S.cfg.by||{})[q]===pid)?`<div class="card">Your question is in 🔒</div>`:`<div class="card"><p class="mut">Add your own question (optional)</p>${input("s",S.game==="who"?"Who has the most…?":"Most likely to…")}${btn("suggest","➕ Add","alt")}${err}</div>`;
         break; }
       const c=S.cfg,k=S.game, show=q=>{const x=q.split("|");return esc(k==="sense"?`${x[0]} (${x[1]})`:k==="mlt"?"Most likely to "+q:q);};
       body=`<h2>${esc(G().nm)} setup</h2>${G().custom?`<p class="mut">Game name</p><input data-k="gname" maxlength="24" placeholder="Game name" value="${esc(G().nm)}">`:""}${stepper("First to (points)","target",c.target)}`;
@@ -1379,7 +1383,7 @@ function phone(pid){
       if(k==="book") body+=stepper("Fewest blanks","min",c.min)+stepper("Most blanks","max",c.max);
       if(k==="mind") body+=`<p class="mut">Number range: 1 to</p><div class="row">${[10,100,1000].map(n=>btn("cfg",n,c.range===n&&!u.range?"on":"","range:"+n)).join("")}</div>${input("range","Or type your own max","number")}`;
       if(k==="mlt") body+=`<p class="mut">What's at stake each question</p><div class="row">${["Sip","Shot","Dare","Other"].map(s=>btn("cfg",s,c.stake===s?"on":"","stake:"+s)).join("")}</div>${c.stake==="Other"?input("other","Type the stakes"):""}`;
-      if(k==="mlt") body+=`<p class="mut">Friends can each add one on their phones (optional). ${c.mine.filter(q=>(c.by||{})[q]).length} added so far.</p>`;
+      if(k==="mlt"||k==="who") body+=`<p class="mut">Friends can each add one on their phones (optional). ${c.mine.filter(q=>(c.by||{})[q]).length} added so far.</p>`;
       if(c.deck){
         const status=c.ai==="writing"?"✨ AI is writing fresh ones. You can start without waiting.":c.ai==="ready"?`✨ ${c.aiN} fresh from AI, plus the backup list.`:"Using the backup list.";
         body+=`<h3>Questions</h3>`;
@@ -1427,8 +1431,8 @@ function phone(pid){
       body=board();
       if(isHost&&r.judging) body+=btn("unjudge","Skip the AI check","wide");
       else if(isHost) body+=r.hold
-        ?`<div class="card"><p class="mut">Tap to reject or allow. The winner updates right away.</p>${Object.entries(r.ans).filter(([id,a])=>P(id)&&!a.idk).map(([id,a])=>btn("strike",`${r.vetoed[id]?"Allow":"Reject"} ${esc(P(id).name)}: ${esc(a.v)}`,"wide",id)).join("")}</div>${typedRace()&&!Object.keys(roundPoints()).length&&r.in.some(id=>!r.ans[id])?btn("reopen","Keep playing this one","alt wide"):""}${btn("next","Continue ›","go wide")}`
-        :`${btn("next","Continue ›","go wide")}${r.o||S.game==="mind"?"":btn("hold","Fix an answer","wide")}`;
+        ?`<div class="card"><p class="mut">${typed().length?"Tap to reject or allow. The winner updates right away.":"Nobody typed an answer this round, so there's nothing to fix."}</p>${typed().map(([id,a])=>btn("strike",`${r.vetoed[id]?"Allow":"Reject"} ${esc(P(id).name)}: ${esc(a.v)}`,"wide",id)).join("")}</div>${typedRace()&&!Object.keys(roundPoints()).length&&r.in.some(id=>!r.ans[id])?btn("reopen","Keep playing this one","alt wide"):""}${btn("next","Continue ›","go wide")}`
+        :`${btn("next","Continue ›","go wide")}${r.o||S.game==="mind"||!typed().length?"":btn("hold","Fix an answer","wide")}`;
       break;
     case "standings": body=board(); if(isHost) body+=btn("next",S.over?"See who won ›":S.tie?"Start the tiebreaker ›":S.round.irl?"Next round ›":"Next question ›","go wide")+(S.over?"":sure("endgame","End this game and total it up")); break;
     case "gameover": body=board(); if(isHost) body+=btn("gameok","Back to the wheel ›","go wide"); break;
