@@ -278,7 +278,7 @@ const BUILTIN=[
  {k:"mlt",em:"🫵",nm:"Most Likely To",rules:"Vote for who fits best. The person picked gets the point, then flips a coin: GIVE it or TAKE it. Tied? You all win and share one flip. If everyone is tied, nobody drinks."},
  {k:"book",em:"🔤",nm:"Bookends",rules:"You get the first and last letter. Everyone who types a real word that fits gets a point."},
  {k:"who",em:"🕵️",nm:"Who Is It?",rules:"Every question has a real answer, like most unread messages. Everyone checks and shows, then the host taps who it is. That person gets the point."},
- {k:"mind",em:"🔮",nm:"Mind Reader",rules:"Everyone sees a number except the guesser, who asks questions out loud, then types a guess. Only the exact number gets a point. You guess one at a time, in order. Once everyone has had a turn, the first to reach the target wins."},
+ {k:"mind",em:"🔮",nm:"Mind Reader",rules:"Everyone sees a number except the guesser, who asks questions out loud, then types a guess. Only the exact number gets a point. You guess one at a time, in order. Everyone goes back to back, then you see the standings. Reach the target by the end of a row and you win."},
  {k:"cat",em:"⚡",nm:"Categories",rules:"Name something that fits, like a country with 5 letters. The first person to enter a valid answer gets the point."},
  {k:"sense",em:"🏁",nm:"First to Finish",rules:"Four choices, one is right. You get one tap, and the first person to pick the right one gets the point."},
  {k:"pair",em:"👯",nm:"Two of a Kind",rules:"You get a random partner. One of you answers honestly, the other guesses what they said. Match and you both get a point. Then you swap, then new partners. Odd number? One group has three."},
@@ -918,7 +918,7 @@ function addPlayer(id,name,em){
   const taken=e=>S.players.some(p=>p.em===e); if(taken(em)) em=EMOJI.find(e=>!taken(e))||em; /* no twins */
   const c=COLORS.find(c=>!S.players.some(p=>p.c===c))||COLORS[S.players.length%8];
   S.players.push({id,name:name.slice(0,14),em,c,ready:false,host:id===S.hostId});
-  if(S.gs&&S.game==="mind"&&S.order&&inGame()) S.order.push(id); /* goes last in this lap */
+  if(S.gs&&S.game==="mind"&&S.order&&inGame()) { S.order.push(id); S.nextUp=S.order[0]; } /* goes last in this row */
   if(S.gs) S.gs[id]=0; /* late joiner starts at zero and gets dealt in next round */
 }
 function toWheel(){ S.phase="wheel"; S.round=null; S.game=null; S.landed=null; S.gs=null; S.tie=null; }
@@ -956,7 +956,7 @@ function afterIntro(){
 }
 function startGame(){
   S.n=0; S.gs={}; S.drank={}; S.players.forEach(p=>S.gs[p.id]=0);
-  S.tie=null; S.tieTries=0; S.over=false; S.order=[]; S.turns={}; S.nextUp=null; S.set=null;
+  S.tie=null; S.tieTries=0; S.over=false; S.order=[]; S.nextUp=null; S.set=null;
   S.queue=S.cfg.deck?mixQueue(S.cfg):[];
   nextRound();
 }
@@ -986,7 +986,7 @@ function nextRound(){
   if(k==="sense"){ const x=nextQuestion().split("|"); r.q=x[0]; r.a=x[1]; r.o=shuffle(x.slice(1)); }
   if(k==="mind"){
     if(!S.order.length) S.order=ids(); /* same order every lap */
-    r.guesser=S.order.shift(); (S.turns=S.turns||{})[r.guesser]=1; r.num=rnd(c.range)+1; r.q=P(r.guesser).name+" is guessing"; secs=120;
+    r.guesser=S.order.shift(); S.nextUp=S.order[0]||null; r.pos=ids().length-S.order.length; r.num=rnd(c.range)+1; r.q=P(r.guesser).name+" is guessing"; secs=120;
   }
   if(k==="pair"){
     /* partners stay together until each of them has been the picker, then reshuffle */
@@ -1057,7 +1057,7 @@ const mineLeft=()=>S.ml!==undefined?S.ml:S.cfg&&S.cfg.mine&&S.queue?S.queue.filt
 function isOver(){
   const k=S.game, live=ids(), top=Math.max(0,...live.map(id=>S.gs[id]||0));
   if(live.length<2) return true;
-  if(k==="mind"){ if(top>=S.cfg.target&&live.every(id=>S.turns[id])) return true; S.nextUp=S.order[0]||live[0]; return false; }
+  if(k==="mind"){ if(!S.order.length&&top>=S.cfg.target) return true; S.nextUp=S.order[0]||live[0]; return false; }
   if(top<S.cfg.target||mineLeft()) return false;
   const lead=live.filter(id=>S.gs[id]===top);
   if(lead.length===1||k==="pair"||k==="mlt") return true;   /* a tie is shared, no tiebreaker */
@@ -1122,7 +1122,7 @@ function removePlayer(id){
   if(id===S.hostId||!P(id)) return;
   S.players=S.players.filter(p=>p.id!==id);
   [S.wins,S.gs,S.drank,S.started].forEach(o=>o&&delete o[id]);
-  if(S.order) S.order=S.order.filter(x=>x!==id);
+  if(S.order) { S.order=S.order.filter(x=>x!==id); if(S.nextUp===id) S.nextUp=S.order[0]||null; }
   if(S.tie){ S.tie=S.tie.filter(x=>x!==id); if(S.tie.length<2) S.tie=null; }
   if(S.winners) S.winners=S.winners.filter(x=>x!==id);
   const r=S.round; if(!r||!inGame()) return;
@@ -1133,7 +1133,7 @@ function removePlayer(id){
   if(r.pairs){ S.set=null; r.pairs=r.pairs.map(g=>g.filter(x=>x!==id)).filter(g=>g.length>1&&g.some(x=>r.pickers.includes(x))); r.in=r.pairs.flat(); }
   if(S.phase==="standings") return;
   if(S.phase==="partners") return nextRound();
-  if(r.guesser===id) return nextRound();
+  if(r.guesser===id) return S.order.length||!isOver()?nextRound():endGame();
   if(r.targets) r.targets=r.targets.filter(x=>x!==id);
   if(r.chosen===id||(r.picked||[]).includes(id)){ r.picked=(r.picked||[]).filter(x=>x!==id); r.chosen=r.picked[0]||null; if(!r.chosen||(S.phase==="give"&&!toGive().length)) return mltDone(); }
   if(S.phase==="play"&&!r.real&&!r.in.length) return nextRound();
@@ -1228,7 +1228,7 @@ function act(pid,a,v,extra){
     case "next":
       if(S.phase==="timeup") closeRound();
       else if(S.phase==="standings"){ if(S.over) endGame(); else nextRound(); }
-      else if(S.phase==="result"&&!r.judging){ bankPoints(); S.n++; if(isOver()) endGame(); else S.phase="standings"; }
+      else if(S.phase==="result"&&!r.judging){ bankPoints(); S.n++; if(isOver()) endGame(); else if(S.game==="mind"&&S.order.length) nextRound(); else S.phase="standings"; }
       break;
     case "endgame": if(inGame()){ if(S.phase==="result") bankPoints(); endGame(); } break;
     case "irlwin": if(S.phase==="irl"){ if(!P(v)) nextRound(); else { r.chosen=v; r.tally={}; S.gs[v]=(S.gs[v]||0)+1; S.phase="reveal"; } } break;
@@ -1285,7 +1285,7 @@ function wheel(anim){
 const coin=()=>S.phase==="flipping"?`<div class="coin flat flip"><div>${TANG}</div></div>`:`<div class="coin flat ${S.phase==="take"?"tk":""}"><div>${S.phase==="take"?"TAKE":"GIVE"}</div></div>`;
 const tiles=r=>`<div class="tiles">${Array.from({length:r.len},(_,i)=>i===0?`<span class="f">${r.first.toUpperCase()}</span>`:i===r.len-1?`<span class="f">${r.last.toUpperCase()}</span>`:"<span></span>").join("")}</div>`;
 const stepper=(label,key,val)=>`<div class="line"><span class="g">${label}</span>${btn("cfg","−","",key+":-1")}<b>${val}</b>${btn("cfg","+","",key+":1")}</div>`;
-const roundLine=()=>`<p class="mut">${esc(G().nm)} · ${S.tie?"⚔️ Tiebreaker: "+names(S.tie):"first to "+S.cfg.target}</p>${S.round.skipped?'<p class="mut">The host skipped the last question</p>':""}`;
+const roundLine=()=>`<p class="mut">${esc(G().nm)} · ${S.tie?"⚔️ Tiebreaker: "+names(S.tie):"first to "+S.cfg.target}${S.game==="mind"&&S.round&&S.round.pos?` · turn ${Math.min(S.round.pos,ids().length)} of ${ids().length}`:""}</p>${S.round.skipped?'<p class="mut">The host skipped the last question</p>':""}`;
 /* who is ready, as a list the host can read at a glance */
 function readyList(isReady){
   const others=S.players.filter(p=>!p.host), n=others.filter(isReady).length;
@@ -1330,7 +1330,7 @@ function board(){
         :`<div class="row">${win.map(p=>av(p,win.length>4?"md":"lg")).join("")}</div><h2>${win.map(p=>esc(p.name)).join(" + ")}</h2><div class="plus">+1 ${TANG} each</div>`;
       const list=(S.game==="mind"?[r.guesser]:r.in).filter(P), race=["book","cat","sense"].includes(S.game), right=race?rightOnes():[];
       const eg=S.game==="book"?`<div class="card eg">💡 A word that works: <b>${esc(r.example.toUpperCase())}</b></div>`:"";
-      return `<p class="mut">${head}${r.a?" · "+esc(r.a):""}</p>${hero}${eg}<div class="card">${S.game==="pair"?r.pairs.map(g=>{const p=pickerOf(g),say=id=>r.ans[id]?esc(r.ans[id].v):"nothing";return g.filter(x=>x!==p).map(x=>`<div class="mut">${pts[x]?"✅":"❌"} ${esc(P(p).name)} said ${say(p)}, ${esc(P(x).name)} guessed ${say(x)}</div>`).join("")}).join(""):list.map(id=>{const a=r.ans[id];if(S.game==="mind") return `<div class="mut">${esc(P(id).name)} ${a?`guessed ${esc(a.v)} ${pts[id]?"✅ Exactly right":`❌ Off by ${Math.abs(Number(a.v)-r.num)}`}`:"ran out of time ❌"}</div>`; return `<div class="mut">${esc(P(id).name)}: ${a?(a.idk?"I don't know":esc(a.v)):"no answer"}${race?(right.includes(id)?(pts[id]?` ${S.game==="book"?"✅":"🏆"} ${a.t.toFixed(1)}s`:` ✅ ${a.t.toFixed(1)}s, right but slower`):" ❌"):r.vetoed[id]?" ❌":""}</div>`}).join("")}</div>`;
+      return `<p class="mut">${head}${r.a?" · "+esc(r.a):""}</p>${hero}${eg}${S.game==="mind"&&P(S.nextUp)?`<p>🔮 Next to guess: <b>${esc(P(S.nextUp).name)}</b></p>`:""}<div class="card">${S.game==="pair"?r.pairs.map(g=>{const p=pickerOf(g),say=id=>r.ans[id]?esc(r.ans[id].v):"nothing";return g.filter(x=>x!==p).map(x=>`<div class="mut">${pts[x]?"✅":"❌"} ${esc(P(p).name)} said ${say(p)}, ${esc(P(x).name)} guessed ${say(x)}</div>`).join("")}).join(""):list.map(id=>{const a=r.ans[id];if(S.game==="mind") return `<div class="mut">${esc(P(id).name)} ${a?`guessed ${esc(a.v)} ${pts[id]?"✅ Exactly right":`❌ Off by ${Math.abs(Number(a.v)-r.num)}`}`:"ran out of time ❌"}</div>`; return `<div class="mut">${esc(P(id).name)}: ${a?(a.idk?"I don't know":esc(a.v)):"no answer"}${race?(right.includes(id)?(pts[id]?` ${S.game==="book"?"✅":"🏆"} ${a.t.toFixed(1)}s`:` ✅ ${a.t.toFixed(1)}s, right but slower`):" ❌"):r.vetoed[id]?" ❌":""}</div>`}).join("")}</div>`;
     }
     case "standings": {
       const note=S.game==="mlt"&&(r.targets||[]).length?[...new Set(r.targets)].filter(P).map(id=>{ const n=r.targets.filter(x=>x===id).length; return `<p>${esc(P(id).name)} gets ${esc(stake())}${n>1?" ×"+n:""}</p>`; }).join(""):"";
@@ -1418,7 +1418,7 @@ function phone(pid){
         break; }
       const c=S.cfg,k=S.game, show=q=>{const x=q.split("|");return esc(k==="sense"?`${x[0]} (${x[1]})`:k==="mlt"?"Most likely to "+q:q);};
       body=`<h2>${esc(G().nm)} setup</h2>${G().custom?`<p class="mut">Game name</p><input data-k="gname" maxlength="24" placeholder="Game name" value="${esc(G().nm)}">`:""}${stepper("First to (points)","target",c.target)}`;
-      if(k==="mind") body+=`<p class="mut">You go in order and everyone gets at least one turn. One lap is up to ${ids().length*2} minutes.</p>`;
+      if(k==="mind") body+=`<p class="mut">Everyone guesses back to back, in order. One row of turns is up to ${ids().length*2} minutes.</p>`;
       if(k==="book") body+=stepper("Fewest blanks","min",c.min)+stepper("Most blanks","max",c.max);
       if(k==="mind") body+=`<p class="mut">Number range: 1 to</p><div class="row">${[10,100,1000].map(n=>btn("cfg",n,c.range===n&&!u.range?"on":"","range:"+n)).join("")}</div>${input("range","Or type your own max","number")}`;
       if(k==="mlt") body+=`<p class="mut">What's at stake each question</p><div class="row">${["Sip","Shot","Dare","Other"].map(s=>btn("cfg",s,c.stake===s?"on":"","stake:"+s)).join("")}</div>${c.stake==="Other"?input("other","Type the stakes"):""}`;
@@ -1472,8 +1472,8 @@ function phone(pid){
       body=board();
       if(isHost&&r.judging) body+=btn("unjudge","Skip the AI check","wide");
       else if(isHost) body+=r.hold
-        ?`<div class="card"><p class="mut">${typed().length?"Tap to reject or allow. The winner updates right away.":"Nobody typed an answer this round, so there's nothing to fix."}</p>${typed().map(([id,a])=>btn("strike",`${r.vetoed[id]?"Allow":"Reject"} ${esc(P(id).name)}: ${esc(a.v)}`,"wide",id)).join("")}</div>${typedRace()&&!Object.keys(roundPoints()).length&&r.in.some(id=>!r.ans[id])?btn("reopen","Keep playing this one","alt wide"):""}${btn("next","Continue ›","go wide")}`
-        :`${btn("next","Continue ›","go wide")}${r.o||S.game==="mind"||!typed().length?"":btn("hold","Fix an answer","wide")}`;
+        ?`<div class="card"><p class="mut">${typed().length?"Tap to reject or allow. The winner updates right away.":"Nobody typed an answer this round, so there's nothing to fix."}</p>${typed().map(([id,a])=>btn("strike",`${r.vetoed[id]?"Allow":"Reject"} ${esc(P(id).name)}: ${esc(a.v)}`,"wide",id)).join("")}</div>${typedRace()&&!Object.keys(roundPoints()).length&&r.in.some(id=>!r.ans[id])?btn("reopen","Keep playing this one","alt wide"):""}${btn("next",S.game==="mind"&&S.phase==="result"?(P(S.nextUp)?`Next: ${esc(P(S.nextUp).name)} ›`:"See the standings ›"):"Continue ›","go wide")}`
+        :`${btn("next",S.game==="mind"&&S.phase==="result"?(P(S.nextUp)?`Next: ${esc(P(S.nextUp).name)} ›`:"See the standings ›"):"Continue ›","go wide")}${r.o||S.game==="mind"||!typed().length?"":btn("hold","Fix an answer","wide")}`;
       break;
     case "standings": body=board(); if(isHost) body+=btn("next",S.over?"See who won ›":S.tie?"Start the tiebreaker ›":S.round.irl?"Next round ›":"Next question ›","go wide")+(S.over?"":sure("endgame","End this game and total it up")); break;
     case "gameover": body=board(); if(isHost) body+=btn("gameok","Back to the wheel ›","go wide"); break;
