@@ -1454,7 +1454,7 @@ function phone(pid){
           body+=r.o.map(o=>btn("answer",esc(o),"wide","="+o)).join("");
         } else {
           if(S.game==="book") body+=tiles(r);
-          if(S.game==="mind") body+=`<p class="mut">Ask out loud, then type your guess (1 to ${S.cfg.range}).</p>`;
+          if(S.game==="mind") body+=`<p class="mut">Ask out loud, then type your guess: any number from 1 to ${S.cfg.range}, including 1 and ${S.cfg.range}.</p>`;
           body+=input("a","Your answer",S.game==="mind"?"number":"text")+btn("answer","Submit","go wide","a")+(S.game==="book"?btn("idk","🤷 I don't know","wide"):"");
         }
       }
